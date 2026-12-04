@@ -1,7 +1,10 @@
 [theme]
 base = "dark"
-primaryColor = "#6aa9ff"
-textColor = "#e8ecff"
+primaryColor = "#3b82f6"
+backgroundColor = "#0a1224"
+secondaryBackgroundColor = "#101d3a"
+textColor = "#e9eefb"
 
 [server]
 headless = true
+enableStaticServing = true
