@@ -110,17 +110,19 @@ html,body{margin:0;height:100%;background:transparent;overflow:hidden;font-famil
 <script>
 (function(){
   var from=__FROM__, to=__TO__, dur=__DUR__;
-  function fallback(){
-    document.getElementById('msg').style.display='none'; var fb=document.getElementById('fb'); fb.style.display='flex';
+  function fallback(why){
+    var m=document.getElementById('msg'); m.style.display='block'; m.style.top='auto'; m.style.bottom='4px'; m.style.fontSize='10px'; m.style.opacity='.8';
+    m.textContent='3D nicht verfügbar – ' + (why && why.message ? why.message : (why || 'unbekannt')); var fb=document.getElementById('fb'); fb.style.display='flex';
     var dot=document.getElementById('dot'), t0=performance.now();
     (function f(){var p=Math.min(1,(performance.now()-t0)/(dur*1000)); var h=from+(to-from)*(p<.5?2*p*p:1-Math.pow(-2*p+2,2)/2);
       dot.setAttribute('cy', 370-h*340); if(p<1) requestAnimationFrame(f);})();
   }
   try {
-    if (!window.RV) throw 0;
+    if (!window.RV) throw 'viewer.js nicht gefunden (Ordner static / Einstellung enableStaticServing prüfen)';
     RV.start({el:document.getElementById('v'), url:'__GLB__', from:from, to:to, dur:dur})
-      .then(function(){document.getElementById('msg').style.display='none';}).catch(fallback);
-  } catch(e) { fallback(); }
+      .then(function(){document.getElementById('msg').style.display='none';}).catch(function(e){
+        fetch('__GLB__',{method:'HEAD'}).then(function(r){ fallback(r.ok ? e : 'Modelldatei nicht ladbar (HTTP '+r.status+')'); }).catch(function(){ fallback(e); }); });
+  } catch(e) { fallback(e); }
 })();
 </script></body></html>"""
 
