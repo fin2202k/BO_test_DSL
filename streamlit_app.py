@@ -40,12 +40,24 @@ TEXT_ANON = ("Es gibt keine richtigen oder falschen Antworten. Die Teilnahme ist
 # 3D-Modell: es werden der Reihe nach diese Adressen probiert (die erste, die funktioniert, gewinnt).
 # Ersetze DEIN-GITHUB-NAME / DEIN-REPO durch deine Angaben (Branch ggf. main/master anpassen).
 GITHUB_USER, GITHUB_REPO, GITHUB_BRANCH = "fin2202k", "bo_test_dsl", "main"
-ROCKET_GLB_URLS = [
-    "/app/static/ariane6.glb",
-    f"https://raw.githubusercontent.com/{GITHUB_USER}/{GITHUB_REPO}/{GITHUB_BRANCH}/static/ariane6.glb",
-    f"https://raw.githubusercontent.com/{GITHUB_USER}/{GITHUB_REPO}/{GITHUB_BRANCH}/ariane6.glb",
-    f"https://cdn.jsdelivr.net/gh/{GITHUB_USER}/{GITHUB_REPO}@{GITHUB_BRANCH}/static/ariane6.glb",
-]
+def _glb_urls():
+    """Sucht automatisch eine .glb-Datei im Repository (Ordner static oder Hauptordner) – der Dateiname ist egal."""
+    from urllib.parse import quote
+    base = Path(__file__).parent
+    found = sorted(base.glob("static/*.glb")) + sorted(base.glob("*.glb"))
+    urls = []
+    for p in found[:1]:
+        rel = p.relative_to(base).as_posix()
+        if rel.startswith("static/"):
+            urls.append("/app/static/" + quote(p.name))
+        urls.append(f"https://raw.githubusercontent.com/{GITHUB_USER}/{GITHUB_REPO}/{GITHUB_BRANCH}/{quote(rel)}")
+        urls.append(f"https://cdn.jsdelivr.net/gh/{GITHUB_USER}/{GITHUB_REPO}@{GITHUB_BRANCH}/{quote(rel)}")
+    return urls or ["/app/static/ariane6.glb"]
+ROCKET_GLB_URLS = _glb_urls()
+# Reserve für das Viewer-Skript (normalerweise wird viewer.js direkt aus dem Repository gelesen und eingebettet)
+VIEWER_JS_URLS = ["/app/static/viewer.js",
+                  f"https://cdn.jsdelivr.net/gh/{GITHUB_USER}/{GITHUB_REPO}@{GITHUB_BRANCH}/static/viewer.js",
+                  f"https://cdn.jsdelivr.net/gh/{GITHUB_USER}/{GITHUB_REPO}@{GITHUB_BRANCH}/viewer.js"]
 # three.js-Viewer: wird direkt aus der Datei viewer.js gelesen (static/viewer.js oder viewer.js im Hauptordner)
 ROCKET_HEIGHT = 640                          # Höhe des Raketenfensters in Pixeln
 FLIGHT_SECONDS = 2.6                         # Dauer des Aufstiegs pro Seite
@@ -125,16 +137,36 @@ html,body{margin:0;height:100%;background:transparent;overflow:hidden;font-famil
     (function f(){var p=Math.min(1,(performance.now()-t0)/(dur*1000)); var h=from+(to-from)*(p<.5?2*p*p:1-Math.pow(-2*p+2,2)/2);
       dot.setAttribute('cy', 370-h*340); if(p<1) requestAnimationFrame(f);})();
   }
+  var JSURLS=__JSURLS__;
+  function loadViewer(i, cb){
+    if (window.RV) return cb(null);
+    if (i>=JSURLS.length) return cb('viewer.js nicht gefunden: bitte die Datei viewer.js ins GitHub-Repository hochladen (Ordner static oder Hauptordner)');
+    var sc=document.createElement('script'); sc.src=JSURLS[i]; sc.onload=function(){ loadViewer(i+1, cb); }; sc.onerror=function(){ loadViewer(i+1, cb); };
+    document.head.appendChild(sc);
+  }
+  loadViewer(0, function(err){ if (err) return fallback(err); go(); });
+  function go(){
   try {
-    if (!window.RV) throw 'Viewer-Skript fehlt oder wurde blockiert';
-    var urls=__URLS__, k=0;
-    (function attempt(){
-      var el=document.getElementById('v'); el.innerHTML='';
-      RV.start({el:el, url:urls[k], from:from, to:to, dur:dur})
-        .then(function(){document.getElementById('msg').style.display='none';})
-        .catch(function(e){ k++; if(k<urls.length) attempt(); else fallback('Modelldatei nicht ladbar ('+(e&&e.message?e.message:'Fehler')+')'); });
-    })();
+    var urls=__URLS__, k=0, log=[];
+    function next(msg){ log.push(msg); k++; if(k<urls.length) attempt(); else fallback('Modell nicht ladbar – ' + log.join(' | ')); }
+    function attempt(){
+      var u=urls[k], short=u.split('/').slice(-2).join('/');
+      fetch(u).then(function(r){
+        if(!r.ok) throw new Error('HTTP '+r.status);
+        return r.arrayBuffer();
+      }).then(function(buf){
+        var dv=new DataView(buf), magic=buf.byteLength>=12?dv.getUint32(0,true):0, declared=buf.byteLength>=12?dv.getUint32(8,true):0;
+        if(magic!==0x46546C67) throw new Error('keine GLB-Datei ('+buf.byteLength+' Byte)');
+        if(declared!==buf.byteLength) throw new Error('unvollständig: '+buf.byteLength+' von '+declared+' Byte');
+        var el=document.getElementById('v'); el.innerHTML='';
+        var blob=URL.createObjectURL(new Blob([buf],{type:'model/gltf-binary'}));
+        return RV.start({el:el, url:blob, from:from, to:to, dur:dur});
+      }).then(function(){document.getElementById('msg').style.display='none';})
+        .catch(function(e){ next(short+': '+(e&&e.message?e.message:'Fehler')); });
+    }
+    attempt();
   } catch(e) { fallback(e); }
+  }
 })();
 </script></body></html>"""
 
@@ -147,7 +179,7 @@ def viewer_js():
 
 def rocket(t_from, t_to):
     import streamlit.components.v1 as components
-    html = (ROCKET_HTML.replace("__JS__", viewer_js()).replace("__URLS__", json.dumps(ROCKET_GLB_URLS)).replace("__FROM__", f"{t_from:.3f}")
+    html = (ROCKET_HTML.replace("__JS__", viewer_js()).replace("__URLS__", json.dumps(ROCKET_GLB_URLS)).replace("__JSURLS__", json.dumps(VIEWER_JS_URLS)).replace("__FROM__", f"{t_from:.3f}")
             .replace("__TO__", f"{t_to:.3f}").replace("__DUR__", str(FLIGHT_SECONDS)).replace("__DOT0__", f"{370 - t_from * 340:.0f}"))
     if hasattr(st, "iframe"):                # neuere Streamlit-Versionen
         st.iframe(html, height=ROCKET_HEIGHT)
