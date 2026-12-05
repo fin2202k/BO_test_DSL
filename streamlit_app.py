@@ -2,7 +2,7 @@
 """DLR-Karrierewelt – Testlauf (Version 3) als Streamlit-App.
 Dateien im Repository (Hauptordner):  streamlit_app.py · matching_engine.py · app_data.json · requirements.txt · .streamlit/config.toml
 """
-import base64, csv, datetime, io, json, os, random, uuid, html as _html
+import base64, csv, datetime, io, json, os, random, time, uuid, html as _html
 from pathlib import Path
 import streamlit as st
 import sys
@@ -62,10 +62,10 @@ VIEWER_JS_URLS = ["/app/static/viewer.js",
 ROCKET_HEIGHT = 640                          # Höhe des Raketenfensters in Pixeln
 FLIGHT_SECONDS = 2.6                         # Dauer des Aufstiegs pro Seite
 
-# Position an der Rakete je Seite (0 = unten, 1 = Spitze). Ergebnis/Feedback/Danke: ohne Rakete, Sternenhintergrund.
+# Position je Seite: 0 = unten an der Rakete, 1 = Spitze, 2 = im Weltall (Ergebnis/Feedback/Danke).
 N = len(QUESTIONS)
 PAGE_START, PAGE_RESULT, PAGE_FEEDBACK, PAGE_THANKS = -1, N, N + 1, N + 2
-ALTITUDE = {PAGE_START: 0.0, PAGE_RESULT: 1.0, PAGE_FEEDBACK: 1.0, PAGE_THANKS: 1.0}
+ALTITUDE = {PAGE_START: 0.0, PAGE_RESULT: 2.0, PAGE_FEEDBACK: 2.0, PAGE_THANKS: 2.0}   # 0–1 = an der Rakete, 2 = im All
 for i in range(N):
     ALTITUDE[i] = (i + 1) / N
 
@@ -74,27 +74,25 @@ st.set_page_config(page_title="DLR Karrierewelt", page_icon="🚀", layout="wide
 # =====================================================================================
 # 2) DESIGN: schlichter dunkler Hintergrund + 3D-Rakete (three.js) links neben den Fragen
 # =====================================================================================
-STARS = ",".join(f"radial-gradient(1.3px 1.3px at {x}% {y}%,rgba(255,255,255,.75),transparent)" for x, y in
-                 [(5,12),(14,70),(22,28),(31,88),(38,8),(47,52),(55,21),(63,77),(71,36),(79,91),(86,14),(93,58),(9,45),(27,60),(44,93),(58,5),(68,62),(82,40),(96,82),(35,35)])
-
 CSS = """
 <style>
-:root { --bg1:#0a1224; --bg2:#101d3a; --line:rgba(160,185,235,.22); --txt:#e9eefb; --mut:#9fb0d6; --acc:#3b82f6; }
+:root { --bg1:#0e1014; --bg2:#1b1e25; --line:rgba(160,185,235,.22); --txt:#e9eefb; --mut:#9fb0d6; --acc:#3b82f6; }
 html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] { background: linear-gradient(180deg,var(--bg1) 0%,var(--bg2) 100%) fixed !important; }
 [data-testid="stHeader"] { background: transparent !important; }
 footer, #MainMenu, [data-testid="stToolbar"] { visibility: hidden; }
-.dlr-stars { position: fixed; inset: 0; z-index: 0; pointer-events: none; background-image: __STARS__; animation: starin 2.2s ease both; }
-@keyframes starin { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fadein { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.st-key-resfade { animation: fadein 1.4s ease 1.6s both; }
 [data-testid="stMainBlockContainer"] { max-width: 1180px; padding-top: 2.2rem; position: relative; z-index: 1; }
 .stApp, .stApp p, .stApp label, .stApp li, .stApp h1, .stApp h2, .stApp h3, .stApp span, .stApp [data-testid="stMarkdownContainer"] { color: var(--txt); }
 .dlr-mut { color: var(--mut) !important; font-size: 14px; }
 h1, h2 { letter-spacing: -.01em; }
 [data-testid="stVerticalBlock"] { gap: .45rem; }
-/* Raketenspalte bleibt beim Scrollen stehen */
-[data-testid="stColumn"]:has(.st-key-rocketcol) { position: sticky; top: 14px; align-self: flex-start; }
-.st-key-rocketcol iframe { border: 0; background: transparent; width: 100%; -webkit-mask-image: linear-gradient(180deg,transparent 0,#000 7%,#000 93%,transparent 100%); mask-image: linear-gradient(180deg,transparent 0,#000 7%,#000 93%,transparent 100%); }
-@media (max-width: 800px) { [data-testid="stColumn"]:has(.st-key-rocketcol) { position: static; } .st-key-rocketcol iframe { height: 240px !important; } }
-div[data-testid="stCheckbox"] { width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; margin: 5px 0; background: rgba(255,255,255,.04); }
+/* 3D-Rakete: füllt als fester Hintergrund das ganze Fenster, Inhalt liegt davor */
+.st-key-rocketcol { position: fixed !important; inset: 0; width: 100vw; height: 100vh; z-index: 0; pointer-events: none; margin: 0; padding: 0; }
+.st-key-rocketcol, .st-key-rocketcol > div, .st-key-rocketcol [data-testid="stElementContainer"], .st-key-rocketcol iframe { width: 100% !important; height: 100% !important; border: 0; margin: 0; padding: 0; }
+.st-key-rocketcol iframe { display: block; background: transparent; width: 100vw !important; height: 100vh !important; }
+@media (max-width: 800px) { .st-key-rocketcol { opacity: .35; } }
+div[data-testid="stCheckbox"] { width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; margin: 5px 0; background: rgba(20,22,28,.72); }
 div[data-testid="stCheckbox"] label { width: 100%; }
 div[data-testid="stCheckbox"]:has(input:checked) { background: rgba(59,130,246,.20); border-color: #5b9bff; }
 div[data-testid="stCheckbox"]:has(input:disabled):not(:has(input:checked)) { opacity: .42; }
@@ -111,31 +109,36 @@ textarea { background: #0d172e !important; color: var(--txt) !important; }
 .dlr-prow { display: flex; align-items: center; gap: 8px; font-size: 12px; margin: 2px 0; }
 .dlr-prow .n { width: 230px; text-align: right; color: var(--mut); }
 .dlr-prow .b { height: 10px; border-radius: 3px; }
-.dlr-credit { font-size: 11px; color: #7385ad; margin-top: 28px; }
+.dlr-credit { position: fixed; left: 14px; bottom: 8px; z-index: 5; font-size: 11px; color: #7385ad; }
 .dlr-credit a { color: #8fa8d8 !important; }
 </style>
 """
 
 ROCKET_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
 html,body{margin:0;height:100%;background:transparent;overflow:hidden;font-family:sans-serif}
-#v{position:absolute;inset:0;opacity:0;transition:opacity .6s}#v.ready{opacity:1}
-#fb{position:absolute;inset:0;display:none;align-items:center;justify-content:center}
-#msg{position:absolute;left:0;right:0;top:46%;text-align:center;color:#7f93bd;font-size:13px}
+#v{position:absolute;inset:0;background:linear-gradient(180deg,#0e1014,#1b1e25);opacity:1}
+#fb{position:absolute;inset:0;display:none;align-items:center;justify-content:flex-start;padding-left:14vw}
+#fb svg{height:80vh}#dot{transition:cy 1.8s ease}
+#msg{position:absolute;left:0;right:0;bottom:6px;text-align:center;color:#7f93bd;font-size:12px}
 </style></head><body><div id="v"></div><div id="msg">Rakete lädt …</div>
-<div id="fb"><svg viewBox="0 0 120 400" height="92%"><rect x="58" y="10" width="4" height="380" rx="2" fill="#243459"/>
+<div id="fb"><svg viewBox="0 0 120 400"><rect x="58" y="10" width="4" height="380" rx="2" fill="#2a3040"/>
 <path d="M60 20 C78 55 80 90 80 130 L80 300 L40 300 L40 130 C40 90 42 55 60 20Z" fill="#e9eefb"/>
 <path d="M40 270 L20 330 L40 310Z M80 270 L100 330 L80 310Z" fill="#9fb0d6"/><rect x="50" y="300" width="20" height="14" fill="#3b82f6"/>
-<circle id="dot" cx="60" cy="__DOT0__" r="7" fill="#3b82f6"/></svg></div>
+<circle id="dot" cx="60" cy="370" r="7" fill="#3b82f6"/></svg></div>
 <script>__JS__</script>
 <script>
 (function(){
-  var from=__FROM__, to=__TO__, dur=__DUR__;
+  // Die Seite (Python) schreibt die Zielposition in ein verstecktes Element der App; diese Rakete liest es und fliegt dorthin.
+  function read(){
+    try { var e = window.parent.document.getElementById('dlr-target');
+          return e ? {to: parseFloat(e.getAttribute('data-to')), n: e.getAttribute('data-n')} : null; } catch(x) { return null; }
+  }
   function fallback(why){
-    var m=document.getElementById('msg'); m.style.display='block'; m.style.top='auto'; m.style.bottom='4px'; m.style.fontSize='10px'; m.style.opacity='.8';
-    m.textContent='3D nicht verfügbar – ' + (why && why.message ? why.message : (why || 'unbekannt')); var fb=document.getElementById('fb'); fb.style.display='flex';
-    var dot=document.getElementById('dot'), t0=performance.now();
-    (function f(){var p=Math.min(1,(performance.now()-t0)/(dur*1000)); var h=from+(to-from)*(p<.5?2*p*p:1-Math.pow(-2*p+2,2)/2);
-      dot.setAttribute('cy', 370-h*340); if(p<1) requestAnimationFrame(f);})();
+    var m=document.getElementById('msg'); m.style.display='block';
+    m.textContent='3D nicht verfügbar – ' + (why && why.message ? why.message : (why || 'unbekannt'));
+    document.getElementById('v').style.display='none'; document.getElementById('fb').style.display='flex';
+    var dot=document.getElementById('dot'), bg=document.body;
+    setInterval(function(){ var r=read(); if(r && !isNaN(r.to)) dot.setAttribute('cy', 370-Math.min(1,r.to)*340); }, 300);
   }
   var JSURLS=__JSURLS__;
   function loadViewer(i, cb){
@@ -146,7 +149,6 @@ html,body{margin:0;height:100%;background:transparent;overflow:hidden;font-famil
   }
   loadViewer(0, function(err){ if (err) return fallback(err); go(); });
   function go(){
-  try {
     var urls=__URLS__, k=0, log=[];
     function next(msg){ log.push(msg); k++; if(k<urls.length) attempt(); else fallback('Modell nicht ladbar – ' + log.join(' | ')); }
     function attempt(){
@@ -160,12 +162,11 @@ html,body{margin:0;height:100%;background:transparent;overflow:hidden;font-famil
         if(declared!==buf.byteLength) throw new Error('unvollständig: '+buf.byteLength+' von '+declared+' Byte');
         var el=document.getElementById('v'); el.innerHTML='';
         var blob=URL.createObjectURL(new Blob([buf],{type:'model/gltf-binary'}));
-        return RV.start({el:el, url:blob, from:from, to:to, dur:dur});
+        return RV.start({el:el, url:blob, read:read});
       }).then(function(){document.getElementById('msg').style.display='none';})
         .catch(function(e){ next(short+': '+(e&&e.message?e.message:'Fehler')); });
     }
     attempt();
-  } catch(e) { fallback(e); }
   }
 })();
 </script></body></html>"""
@@ -177,17 +178,20 @@ def viewer_js():
             return p.read_text(encoding="utf-8").replace("</script", "<\\/script")
     return "/* viewer.js nicht gefunden */"
 
-def rocket(t_from, t_to):
+def rocket():
+    """Rakete als fester Hintergrund. Der HTML-Text ist immer gleich → die Rakete wird nie neu geladen;
+    die Zielposition kommt über das versteckte Element #dlr-target."""
     import streamlit.components.v1 as components
-    html = (ROCKET_HTML.replace("__JS__", viewer_js()).replace("__URLS__", json.dumps(ROCKET_GLB_URLS)).replace("__JSURLS__", json.dumps(VIEWER_JS_URLS)).replace("__FROM__", f"{t_from:.3f}")
-            .replace("__TO__", f"{t_to:.3f}").replace("__DUR__", str(FLIGHT_SECONDS)).replace("__DOT0__", f"{370 - t_from * 340:.0f}"))
+    html = (ROCKET_HTML.replace("__JS__", viewer_js()).replace("__URLS__", json.dumps(ROCKET_GLB_URLS))
+            .replace("__JSURLS__", json.dumps(VIEWER_JS_URLS)))
     if hasattr(st, "iframe"):                # neuere Streamlit-Versionen
         st.iframe(html, height=ROCKET_HEIGHT)
     else:
         components.html(html, height=ROCKET_HEIGHT)
+    st.markdown(f"<div id='dlr-target' data-to='{ALTITUDE[ss.page]}' data-n='{ss.nav}' style='display:none'></div>", unsafe_allow_html=True)
 
-def style(stars):
-    st.markdown(CSS.replace("__STARS__", STARS) + ('<div class="dlr-stars"></div>' if stars else ""), unsafe_allow_html=True)
+def style():
+    st.markdown(CSS, unsafe_allow_html=True)
 
 # =====================================================================================
 # 3) DATEN, ZUSTAND, SPEICHERN
@@ -212,7 +216,7 @@ def new_session():
         ids = [o["id"] for o in M.opts if o["q"] == q]
         if RANDOM_OPTIONS: random.shuffle(ids)
         ss.order[q] = ids
-    ss.result = None; ss.t_prev = 0.0; ss.last = None
+    ss.result = None; ss.t_prev = 0.0; ss.last = None; ss.nav = time.time_ns()
 
 if "sid" not in st.session_state:
     new_session()
@@ -224,7 +228,7 @@ def goto(delta):
         q = QUESTIONS[ss.page][0]
         ss.sel[q] = [oid for oid in ss.order[q] if ss.get(f"cb_{oid}")]
     ss.t_prev = ALTITUDE[ss.page]
-    ss.page += delta
+    ss.page += delta; ss.nav = time.time_ns()
 
 def restart():
     new_session()
@@ -282,7 +286,6 @@ def page_question():
         on = ss.get(f"cb_{oid}", oid in ss.sel[q])
         v = st.checkbox(BY_ID[oid]["text"], value=on, key=f"cb_{oid}", disabled=(pre >= MAX_SEL and not on))
         if v: chosen.append(oid)
-    st.markdown(f"<div class='dlr-mut'>Gewählt: {len(chosen)} von maximal {MAX_SEL}</div>", unsafe_allow_html=True)
     c1, c2, _ = st.columns([1, 1.4, 3])
     c1.button("Zurück", on_click=goto, args=(-1,), key="back")
     c2.button("Weiter" if ss.page < N - 1 else "Ergebnis anzeigen", on_click=goto, args=(1,), type="primary", disabled=len(chosen) == 0, key="next")
@@ -364,22 +367,20 @@ except Exception:
 if admin_key and st.query_params.get("admin") == admin_key:
     page_admin(); st.stop()
 
-t_to = ALTITUDE[ss.page]
-with_rocket = ss.page < PAGE_RESULT
-style(stars=not with_rocket)
+with st.container(key="rocketcol"):
+    rocket()
+style()
 
-if with_rocket:
-    left, right = st.columns([4, 6], gap="large")
-    with left:
-        with st.container(key="rocketcol"):
-            rocket(ss.t_prev, t_to)          # gleicher HTML-Text während einer Seite → Rakete wird nicht neu geladen
+if ss.page == PAGE_START or ss.page < N:
+    _, right = st.columns([4, 6], gap="large")
     with right:
         if ss.page == PAGE_START: page_start()
         else: page_question()
 else:
     _, mid, _ = st.columns([1, 3, 1])
     with mid:
-        if ss.page == PAGE_RESULT: page_result()
+        if ss.page == PAGE_RESULT:
+            with st.container(key="resfade"): page_result()
         elif ss.page == PAGE_FEEDBACK: page_feedback()
         else: page_thanks()
 
