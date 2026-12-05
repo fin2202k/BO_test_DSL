@@ -37,8 +37,16 @@ TEXT_START = ("Beantworte 7 kurze Fragen. Danach zeigen wir dir <b>5 Fachgebiete
               "Energie- und Verkehrsforschung, die zu dir passen könnten – mit Beispielen für Ausbildungen, duale Studiengänge und Tätigkeiten.")
 TEXT_ANON = ("Es gibt keine richtigen oder falschen Antworten. Die Teilnahme ist <b>anonym</b>: "
              "Wir speichern weder Namen noch E-Mail-Adressen, nur deine Antworten und dein Feedback.")
-ROCKET_GLB = "/app/static/ariane6.glb"       # 3D-Modell (liegt im Ordner static/ im Repository)
-ROCKET_JS = "/app/static/viewer.js"          # three.js-Viewer (liegt ebenfalls in static/)
+# 3D-Modell: es werden der Reihe nach diese Adressen probiert (die erste, die funktioniert, gewinnt).
+# Ersetze DEIN-GITHUB-NAME / DEIN-REPO durch deine Angaben (Branch ggf. main/master anpassen).
+GITHUB_USER, GITHUB_REPO, GITHUB_BRANCH = "fin2202k", "bo_test_dsl", "main"
+ROCKET_GLB_URLS = [
+    "/app/static/ariane6.glb",
+    f"https://raw.githubusercontent.com/{GITHUB_USER}/{GITHUB_REPO}/{GITHUB_BRANCH}/static/ariane6.glb",
+    f"https://raw.githubusercontent.com/{GITHUB_USER}/{GITHUB_REPO}/{GITHUB_BRANCH}/ariane6.glb",
+    f"https://cdn.jsdelivr.net/gh/{GITHUB_USER}/{GITHUB_REPO}@{GITHUB_BRANCH}/static/ariane6.glb",
+]
+# three.js-Viewer: wird direkt aus der Datei viewer.js gelesen (static/viewer.js oder viewer.js im Hauptordner)
 ROCKET_HEIGHT = 640                          # Höhe des Raketenfensters in Pixeln
 FLIGHT_SECONDS = 2.6                         # Dauer des Aufstiegs pro Seite
 
@@ -106,7 +114,7 @@ html,body{margin:0;height:100%;background:transparent;overflow:hidden;font-famil
 <path d="M60 20 C78 55 80 90 80 130 L80 300 L40 300 L40 130 C40 90 42 55 60 20Z" fill="#e9eefb"/>
 <path d="M40 270 L20 330 L40 310Z M80 270 L100 330 L80 310Z" fill="#9fb0d6"/><rect x="50" y="300" width="20" height="14" fill="#3b82f6"/>
 <circle id="dot" cx="60" cy="__DOT0__" r="7" fill="#3b82f6"/></svg></div>
-<script src="__JS__"></script>
+<script>__JS__</script>
 <script>
 (function(){
   var from=__FROM__, to=__TO__, dur=__DUR__;
@@ -118,17 +126,28 @@ html,body{margin:0;height:100%;background:transparent;overflow:hidden;font-famil
       dot.setAttribute('cy', 370-h*340); if(p<1) requestAnimationFrame(f);})();
   }
   try {
-    if (!window.RV) throw 'viewer.js nicht gefunden (Ordner static / Einstellung enableStaticServing prüfen)';
-    RV.start({el:document.getElementById('v'), url:'__GLB__', from:from, to:to, dur:dur})
-      .then(function(){document.getElementById('msg').style.display='none';}).catch(function(e){
-        fetch('__GLB__',{method:'HEAD'}).then(function(r){ fallback(r.ok ? e : 'Modelldatei nicht ladbar (HTTP '+r.status+')'); }).catch(function(){ fallback(e); }); });
+    if (!window.RV) throw 'Viewer-Skript fehlt oder wurde blockiert';
+    var urls=__URLS__, k=0;
+    (function attempt(){
+      var el=document.getElementById('v'); el.innerHTML='';
+      RV.start({el:el, url:urls[k], from:from, to:to, dur:dur})
+        .then(function(){document.getElementById('msg').style.display='none';})
+        .catch(function(e){ k++; if(k<urls.length) attempt(); else fallback('Modelldatei nicht ladbar ('+(e&&e.message?e.message:'Fehler')+')'); });
+    })();
   } catch(e) { fallback(e); }
 })();
 </script></body></html>"""
 
+@st.cache_resource
+def viewer_js():
+    for p in (Path(__file__).parent / "static" / "viewer.js", Path(__file__).parent / "viewer.js"):
+        if p.exists():
+            return p.read_text(encoding="utf-8").replace("</script", "<\\/script")
+    return "/* viewer.js nicht gefunden */"
+
 def rocket(t_from, t_to):
     import streamlit.components.v1 as components
-    html = (ROCKET_HTML.replace("__JS__", ROCKET_JS).replace("__GLB__", ROCKET_GLB).replace("__FROM__", f"{t_from:.3f}")
+    html = (ROCKET_HTML.replace("__JS__", viewer_js()).replace("__URLS__", json.dumps(ROCKET_GLB_URLS)).replace("__FROM__", f"{t_from:.3f}")
             .replace("__TO__", f"{t_to:.3f}").replace("__DUR__", str(FLIGHT_SECONDS)).replace("__DOT0__", f"{370 - t_from * 340:.0f}"))
     if hasattr(st, "iframe"):                # neuere Streamlit-Versionen
         st.iframe(html, height=ROCKET_HEIGHT)
