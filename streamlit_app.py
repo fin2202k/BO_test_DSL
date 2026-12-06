@@ -81,7 +81,7 @@ html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] {
 [data-testid="stHeader"] { background: transparent !important; }
 footer, #MainMenu, [data-testid="stToolbar"] { visibility: hidden; }
 @keyframes fadein { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-.st-key-resfade { animation: fadein 1.4s ease 1.6s both; }
+.st-key-resfade { animation: fadein 1.4s ease 0.2s both; }
 [data-testid="stMainBlockContainer"] { max-width: 1180px; padding-top: 2.2rem; position: relative; z-index: 1; }
 .stApp, .stApp p, .stApp label, .stApp li, .stApp h1, .stApp h2, .stApp h3, .stApp span, .stApp [data-testid="stMarkdownContainer"] { color: var(--txt); }
 .dlr-mut { color: var(--mut) !important; font-size: 14px; }
@@ -111,6 +111,8 @@ textarea { background: #0d172e !important; color: var(--txt) !important; }
 .dlr-prow .b { height: 10px; border-radius: 3px; }
 [data-testid="stMainBlockContainer"]:has(.st-key-thanks) { pointer-events: none; }
 .st-key-thanks { pointer-events: auto; }
+.dlr-overlay { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; padding: 0 24px; pointer-events: none; background: rgba(10,14,28,.82); }
+.dlr-overlay h2 { margin: 0; }
 .dlr-loader { width: 46px; height: 46px; border: 4px solid rgba(160,185,235,.25); border-top-color: #6aa9ff; border-radius: 50%; animation: spin 1s linear infinite; margin: 18px 0; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .dlr-credit { position: fixed; left: 14px; bottom: 8px; z-index: 5; font-size: 11px; color: #7385ad; }
@@ -183,8 +185,8 @@ def data_uri(name):
             return "data:image/jpeg;base64," + base64.b64encode(p.read_bytes()).decode()
     return None
 
-VIEWER_VERSION = "v5"
-APP_VERSION = "v5 (6 Fragen, Erde)"
+VIEWER_VERSION = "v6"
+APP_VERSION = "v6 (6 Fragen, Erde, langsamer Übergang)"
 
 def viewer_candidates():
     base = Path(__file__).parent
@@ -252,6 +254,7 @@ def goto(delta):
         ss.sel[q] = [oid for oid in ss.order[q] if ss.get(f"cb_{oid}")]
     ss.t_prev = ALTITUDE[ss.page]
     ss.page += delta; ss.nav = time.time_ns()
+    ss.long_arrival = (ss.t_prev < 2 and ss.page == PAGE_RESULT)       # Ergebnisse erscheinen erst nach dem langen Flug ins All
 
 def restart():
     new_session()
@@ -360,8 +363,8 @@ def page_feedback():
     st.button("Zurück", on_click=goto, args=(-1,), key="back")
 
 def page_sending():
-    st.markdown("## Deine Ergebnisse werden übermittelt …")
-    st.markdown("<div class='dlr-loader'></div><div class='dlr-mut'>Einen Moment bitte, das Fenster nicht schließen.</div>", unsafe_allow_html=True)
+    st.markdown("<div class='dlr-overlay'><div class='dlr-loader'></div><h2>Deine Ergebnisse werden übermittelt …</h2>"
+                "<div class='dlr-mut'>Einen Moment bitte, das Fenster nicht schließen.</div></div>", unsafe_allow_html=True)
     if ss.get("pending") is not None:
         save_record(ss.pending); ss.last = ss.pending; ss.pending = None
         time.sleep(1.2)                     # kurz sichtbar lassen, auch wenn das Speichern sehr schnell ging
@@ -429,6 +432,7 @@ else:
     _, mid, _ = st.columns([1, 3, 1])
     with mid:
         if ss.page == PAGE_RESULT:
+            st.markdown(f"<style>.st-key-resfade {{ animation-delay: {7.6 if ss.get('long_arrival') else 0.2}s; }}</style>", unsafe_allow_html=True)
             with st.container(key="resfade"): page_result()
         elif ss.page == PAGE_FEEDBACK: page_feedback()
         elif ss.page == PAGE_SENDING: page_sending()
