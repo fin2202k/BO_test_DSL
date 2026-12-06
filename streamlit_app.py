@@ -31,9 +31,8 @@ QUESTIONS = [
     (4, "Anwendungsbereiche",  "Woran würdest du gerne mitarbeiten?"),
     (5, "Fachrichtungen",      "Welche Fachrichtungen klingen für dich spannend?"),
     (7, "Was dir wichtig ist", "Was ist dir bei deiner späteren Arbeit wichtig?"),
-    (8, "Deine Rolle im Team", "Welche Rolle übernimmst du am liebsten, wenn du mit anderen an etwas arbeitest?"),
 ]
-TEXT_START = ("Beantworte 7 kurze Fragen. Danach zeigen wir dir <b>5 Fachgebiete</b> aus der Luft- und Raumfahrt-, "
+TEXT_START = ("Beantworte 6 kurze Fragen. Danach zeigen wir dir <b>5 Fachgebiete</b> aus der Luft- und Raumfahrt-, "
               "Energie- und Verkehrsforschung, die zu dir passen könnten – mit Beispielen für Ausbildungen, duale Studiengänge und Tätigkeiten.")
 TEXT_ANON = ("Es gibt keine richtigen oder falschen Antworten. Die Teilnahme ist <b>anonym</b>: "
              "Wir speichern weder Namen noch E-Mail-Adressen, nur deine Antworten und dein Feedback.")
@@ -64,8 +63,9 @@ FLIGHT_SECONDS = 2.6                         # Dauer des Aufstiegs pro Seite
 
 # Position je Seite: 0 = unten an der Rakete, 1 = Spitze, 2 = im Weltall (Ergebnis/Feedback/Danke).
 N = len(QUESTIONS)
-PAGE_START, PAGE_RESULT, PAGE_FEEDBACK, PAGE_THANKS = -1, N, N + 1, N + 2
-ALTITUDE = {PAGE_START: 0.0, PAGE_RESULT: 2.0, PAGE_FEEDBACK: 2.0, PAGE_THANKS: 2.0}   # 0–1 = an der Rakete, 2 = im All
+PAGE_START, PAGE_RESULT, PAGE_FEEDBACK, PAGE_SENDING, PAGE_THANKS = -1, N, N + 1, N + 2, N + 3
+ALTITUDE = {PAGE_START: 0.0, PAGE_RESULT: 2.0, PAGE_FEEDBACK: 2.0, PAGE_SENDING: 2.0, PAGE_THANKS: 2.0}   # 0–1 = an der Rakete, 2 = im All
+STAGE_MODE = {PAGE_RESULT: 'space', PAGE_FEEDBACK: 'space', PAGE_SENDING: 'sending', PAGE_THANKS: 'earth'}   # alle anderen: 'ascent'
 for i in range(N):
     ALTITUDE[i] = (i + 1) / N
 
@@ -109,6 +109,10 @@ textarea { background: #0d172e !important; color: var(--txt) !important; }
 .dlr-prow { display: flex; align-items: center; gap: 8px; font-size: 12px; margin: 2px 0; }
 .dlr-prow .n { width: 230px; text-align: right; color: var(--mut); }
 .dlr-prow .b { height: 10px; border-radius: 3px; }
+[data-testid="stMainBlockContainer"]:has(.st-key-thanks) { pointer-events: none; }
+.st-key-thanks { pointer-events: auto; }
+.dlr-loader { width: 46px; height: 46px; border: 4px solid rgba(160,185,235,.25); border-top-color: #6aa9ff; border-radius: 50%; animation: spin 1s linear infinite; margin: 18px 0; }
+@keyframes spin { to { transform: rotate(360deg); } }
 .dlr-credit { position: fixed; left: 14px; bottom: 8px; z-index: 5; font-size: 11px; color: #7385ad; }
 .dlr-credit a { color: #8fa8d8 !important; }
 </style>
@@ -131,7 +135,7 @@ html,body{margin:0;height:100%;background:transparent;overflow:hidden;font-famil
   // Die Seite (Python) schreibt die Zielposition in ein verstecktes Element der App; diese Rakete liest es und fliegt dorthin.
   function read(){
     try { var e = window.parent.document.getElementById('dlr-target');
-          return e ? {to: parseFloat(e.getAttribute('data-to')), n: e.getAttribute('data-n')} : null; } catch(x) { return null; }
+          return e ? {to: parseFloat(e.getAttribute('data-to')), n: e.getAttribute('data-n'), mode: e.getAttribute('data-mode')} : null; } catch(x) { return null; }
   }
   function fallback(why){
     var m=document.getElementById('msg'); m.style.display='block';
@@ -162,7 +166,7 @@ html,body{margin:0;height:100%;background:transparent;overflow:hidden;font-famil
         if(declared!==buf.byteLength) throw new Error('unvollständig: '+buf.byteLength+' von '+declared+' Byte');
         var el=document.getElementById('v'); el.innerHTML='';
         var blob=URL.createObjectURL(new Blob([buf],{type:'model/gltf-binary'}));
-        return RV.start({el:el, url:blob, read:read});
+        return RV.start({el:el, url:blob, read:read, earthTex:__EARTH__, cloudTex:__CLOUDS__});
       }).then(function(){document.getElementById('msg').style.display='none';})
         .catch(function(e){ next(short+': '+(e&&e.message?e.message:'Fehler')); });
     }
@@ -170,6 +174,14 @@ html,body{margin:0;height:100%;background:transparent;overflow:hidden;font-famil
   }
 })();
 </script></body></html>"""
+
+@st.cache_resource
+def data_uri(name):
+    """Textur aus static/ (oder Hauptordner) als eingebettete Adresse; None, wenn die Datei fehlt."""
+    for p in (Path(__file__).parent / "static" / name, Path(__file__).parent / name):
+        if p.exists():
+            return "data:image/jpeg;base64," + base64.b64encode(p.read_bytes()).decode()
+    return None
 
 @st.cache_resource
 def viewer_js():
@@ -183,12 +195,13 @@ def rocket():
     die Zielposition kommt über das versteckte Element #dlr-target."""
     import streamlit.components.v1 as components
     html = (ROCKET_HTML.replace("__JS__", viewer_js()).replace("__URLS__", json.dumps(ROCKET_GLB_URLS))
-            .replace("__JSURLS__", json.dumps(VIEWER_JS_URLS)))
+            .replace("__JSURLS__", json.dumps(VIEWER_JS_URLS)).replace("__EARTH__", json.dumps(data_uri("earth_tex.jpg")))
+            .replace("__CLOUDS__", json.dumps(data_uri("clouds_tex.jpg"))))
     if hasattr(st, "iframe"):                # neuere Streamlit-Versionen
         st.iframe(html, height=ROCKET_HEIGHT)
     else:
         components.html(html, height=ROCKET_HEIGHT)
-    st.markdown(f"<div id='dlr-target' data-to='{ALTITUDE[ss.page]}' data-n='{ss.nav}' style='display:none'></div>", unsafe_allow_html=True)
+    st.markdown(f"<div id='dlr-target' data-to='{ALTITUDE[ss.page]}' data-mode='{STAGE_MODE.get(ss.page, "ascent")}' data-n='{ss.nav}' style='display:none'></div>", unsafe_allow_html=True)
 
 def style():
     st.markdown(CSS, unsafe_allow_html=True)
@@ -294,26 +307,24 @@ def page_result():
     chosen = [oid for q, _, _ in QUESTIONS for oid in ss.sel[q]]
     prof, top = M.top(chosen)
     ss.result = dict(chosen=chosen, top=top)
-    best = max(t["rangwert"] for t in top)
+    hi = max(t["rangwert"] for t in top); lo = min(t["rangwert"] for t in top)
     st.markdown("## Diese 5 Fachgebiete passen zu dir")
-    st.markdown("<div class='dlr-mut'>Das sind Ideen zum Entdecken, keine Entscheidung. Sie sind nach Ähnlichkeit zu deinen Antworten sortiert – "
-                "je länger der Balken, desto besser passt das Fachgebiet.</div>", unsafe_allow_html=True)
     for i, t in enumerate(top, 1):
-        pct = max(8, min(100, 100 * t["rangwert"] / best))
+        pct = 100 if hi - lo < 1e-9 else 38 + 62 * (t["rangwert"] - lo) / (hi - lo)     # Darstellung gestreckt: Platz 5 = 38 %, Platz 1 = 100 %
         jobs = "".join(f"<li><b>{esc(j['name'])}</b><span class='dlr-tag'>{esc(j['typ'])} beim DLR</span><br><span class='dlr-mut'>{esc(kurz(j['desc']))}</span></li>" for j in t["jobs_dlr"])
-        jobs += "".join(f"<li>{esc(j['name'])}<span class='dlr-tag'>mögliche Tätigkeit</span></li>" for j in t["jobs_moeglich"])
+        jobs += "".join(f"<li>{esc(j['name'])}</li>" for j in t["jobs_moeglich"])
         st.markdown(f"<div class='dlr-card'><div class='dlr-mut'>Platz {i} · {esc(t['fg'])}</div><h3>{esc(t['name'])}</h3>"
                     f"<div class='dlr-bar'><div style='width:{pct:.0f}%'></div></div><p>{esc(t['desc'])}</p><ul>{jobs}</ul>"
                     f"<a href='{esc(t['url'])}' target='_blank' rel='noopener'>Mehr auf der DLR-Seite →</a></div>", unsafe_allow_html=True)
     with st.expander("Dein Interessenprofil anzeigen"):
         gc = {"A": "#6aa9ff", "B": "#4fd1c5", "C": "#7bd88f", "D": "#f6c453", "E": "#c792ea"}
         fi = [f["id"] for f in M.fields].index(top[0]["id"]); fp = M.fprof[fi]
-        mx = max(prof.max(), fp.max())
+        lo = min(prof.min(), fp.min()); hi = max(prof.max(), fp.max()); sc = lambda v: 4 + 96 * (v - lo) / max(hi - lo, 1e-9)    # gestreckte Darstellung
         rows = "".join(f"<div class='dlr-prow'><div class='n'>{esc(d['name'])}</div><div style='flex:1;position:relative'>"
-                       f"<div class='b' style='width:{prof[k] / mx * 100:.1f}%;background:{gc[d['code'][0]]}'></div>"
-                       f"<div style='position:absolute;top:0;left:{fp[k] / mx * 100:.1f}%;width:3px;height:10px;background:#fff'></div></div></div>"
+                       f"<div class='b' style='width:{sc(prof[k]):.1f}%;background:{gc[d['code'][0]]}'></div>"
+                       f"<div style='position:absolute;top:0;left:{sc(fp[k]):.1f}%;width:3px;height:10px;background:#fff'></div></div></div>"
                        for k, d in enumerate(M.d["dims"]))
-        st.markdown(f"<div class='dlr-mut'>Farbige Balken = dein Profil, weiße Markierung = Profil von Platz 1 ({esc(top[0]['name'])}).</div>{rows}", unsafe_allow_html=True)
+        st.markdown(f"<div class='dlr-mut'>Farbige Balken = dein Profil, weiße Markierung = Profil von Platz 1 ({esc(top[0]['name'])}). Die Längen sind zur besseren Lesbarkeit gestreckt (relative Darstellung).</div>{rows}", unsafe_allow_html=True)
     c1, c2, _ = st.columns([1, 2, 2])
     c1.button("Zurück", on_click=goto, args=(-1,), key="back")
     c2.button("Weiter zum Feedback", on_click=goto, args=(1,), type="primary", key="next")
@@ -335,14 +346,25 @@ def page_feedback():
         rec = dict(session=ss.sid, zeit=datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), version=M.d["version"],
                    antworten=ss.result["chosen"], top5=[t["id"] for t in top], passung=[round(t["passung"], 1) for t in top],
                    zufriedenheit=s1, nutzen=s2, bewertung=ratings, notiz=note.strip())
-        save_record(rec); ss.last = rec
-        goto(1); st.rerun()
+        ss.pending = rec; ss.page = PAGE_SENDING; ss.nav = time.time_ns(); st.rerun()
     st.button("Zurück", on_click=goto, args=(-1,), key="back")
 
+def page_sending():
+    st.markdown("## Deine Ergebnisse werden übermittelt …")
+    st.markdown("<div class='dlr-loader'></div><div class='dlr-mut'>Einen Moment bitte, das Fenster nicht schließen.</div>", unsafe_allow_html=True)
+    if ss.get("pending") is not None:
+        save_record(ss.pending); ss.last = ss.pending; ss.pending = None
+        time.sleep(1.2)                     # kurz sichtbar lassen, auch wenn das Speichern sehr schnell ging
+        ss.page = PAGE_THANKS; ss.nav = time.time_ns(); st.rerun()
+    else:
+        ss.page = PAGE_THANKS; st.rerun()          # z. B. nach Neuladen der Seite
+
 def page_thanks():
-    st.markdown("# Danke!")
-    st.markdown("Dein Feedback wurde gespeichert. Viel Spaß beim Entdecken der DLR-Karrierewelt.")
-    st.button("Neuer Durchgang", on_click=restart, key="again")
+    with st.container(key="thanks"):
+        st.markdown("# Vielen Dank!")
+        st.markdown("Danke, dass du uns hilfst, dieses Programm zu verbessern. Deine Antworten wurden übermittelt. "
+                    "Du kannst die Erde unten mit der Maus oder dem Finger drehen.")
+        st.button("Neuer Durchgang", on_click=restart, key="again")
 
 def page_admin():
     """Testleitung: aufrufen mit  …streamlit.app/?admin=DEIN_SCHLÜSSEL  (Schlüssel unter Secrets als ADMIN_KEY eintragen)."""
@@ -382,8 +404,14 @@ else:
         if ss.page == PAGE_RESULT:
             with st.container(key="resfade"): page_result()
         elif ss.page == PAGE_FEEDBACK: page_feedback()
+        elif ss.page == PAGE_SENDING: page_sending()
         else: page_thanks()
 
-st.markdown("<div class='dlr-credit'>3D-Modell „ESA Ariane 6 (64)“ von "
-            "<a href='https://sketchfab.com/clarence365' target='_blank' rel='noopener'>Clarence365</a> (Sketchfab), Lizenz "
-            "<a href='http://creativecommons.org/licenses/by/4.0/' target='_blank' rel='noopener'>CC BY 4.0</a>.</div>", unsafe_allow_html=True)
+if ss.page < PAGE_RESULT:
+    st.markdown("<div class='dlr-credit'>3D-Modell „ESA Ariane 6 (64)“ von "
+                "<a href='https://sketchfab.com/clarence365' target='_blank' rel='noopener'>Clarence365</a> (Sketchfab), Lizenz "
+                "<a href='http://creativecommons.org/licenses/by/4.0/' target='_blank' rel='noopener'>CC BY 4.0</a>.</div>", unsafe_allow_html=True)
+elif ss.page == PAGE_THANKS:
+    st.markdown("<div class='dlr-credit'>Erde: „Earth“ von "
+                "<a href='https://sketchfab.com/3d-models/earth-2b691638fa034aca919abb9e4d77c632' target='_blank' rel='noopener'>Danny.Gallegos</a> (Sketchfab), Lizenz "
+                "<a href='http://creativecommons.org/licenses/by/4.0/' target='_blank' rel='noopener'>CC BY 4.0</a>.</div>", unsafe_allow_html=True)
