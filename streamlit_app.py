@@ -151,7 +151,7 @@ html,body{margin:0;height:100%;background:transparent;overflow:hidden;font-famil
     var sc=document.createElement('script'); sc.src=JSURLS[i]; sc.onload=function(){ loadViewer(i+1, cb); }; sc.onerror=function(){ loadViewer(i+1, cb); };
     document.head.appendChild(sc);
   }
-  loadViewer(0, function(err){ if (err) return fallback(err); go(); });
+  loadViewer(0, function(err){ if (err) return fallback(err); if (window.RV.version !== '__VIEWER_VERSION__') return fallback('viewer.js ist veraltet (gefunden: ' + window.RV.version + ', erwartet: __VIEWER_VERSION__). Bitte die neue Datei viewer.js hochladen und alte Kopien löschen.'); go(); });
   function go(){
     var urls=__URLS__, k=0, log=[];
     function next(msg){ log.push(msg); k++; if(k<urls.length) attempt(); else fallback('Modell nicht ladbar – ' + log.join(' | ')); }
@@ -183,19 +183,29 @@ def data_uri(name):
             return "data:image/jpeg;base64," + base64.b64encode(p.read_bytes()).decode()
     return None
 
+VIEWER_VERSION = "v5"
+APP_VERSION = "v5 (6 Fragen, Erde)"
+
+def viewer_candidates():
+    base = Path(__file__).parent
+    return [p for p in (base / "static" / "viewer.js", base / "viewer.js") if p.exists()]
+
 @st.cache_resource
 def viewer_js():
-    for p in (Path(__file__).parent / "static" / "viewer.js", Path(__file__).parent / "viewer.js"):
-        if p.exists():
-            return p.read_text(encoding="utf-8").replace("</script", "<\\/script")
-    return "/* viewer.js nicht gefunden */"
+    best = None
+    for p in viewer_candidates():
+        txt = p.read_text(encoding="utf-8")
+        if f"version=\"{VIEWER_VERSION}\"" in txt.replace("'", '"').replace(" ", "") or f'"{VIEWER_VERSION}"' in txt:
+            best = txt; break
+        best = best or txt
+    return (best or "/* viewer.js nicht gefunden */").replace("</script", "<\\/script")
 
 def rocket():
     """Rakete als fester Hintergrund. Der HTML-Text ist immer gleich → die Rakete wird nie neu geladen;
     die Zielposition kommt über das versteckte Element #dlr-target."""
     import streamlit.components.v1 as components
     html = (ROCKET_HTML.replace("__JS__", viewer_js()).replace("__URLS__", json.dumps(ROCKET_GLB_URLS))
-            .replace("__JSURLS__", json.dumps(VIEWER_JS_URLS)).replace("__EARTH__", json.dumps(data_uri("earth_tex.jpg")))
+            .replace("__JSURLS__", json.dumps(VIEWER_JS_URLS)).replace("__VIEWER_VERSION__", VIEWER_VERSION).replace("__EARTH__", json.dumps(data_uri("earth_tex.jpg")))
             .replace("__CLOUDS__", json.dumps(data_uri("clouds_tex.jpg"))))
     if hasattr(st, "iframe"):                # neuere Streamlit-Versionen
         st.iframe(html, height=ROCKET_HEIGHT)
@@ -256,7 +266,7 @@ def save_record(rec):
     if url:
         try:
             import requests
-            requests.post(url, data=json.dumps(rec), timeout=8)
+            requests.post(url, data=json.dumps(rec), timeout=5)
         except Exception as ex:
             st.warning(f"Hinweis: Senden an die Tabelle fehlgeschlagen ({ex}).")
     # Alternative ohne Apps Script: Google Formular (keine Autorisierung nötig)
@@ -274,7 +284,7 @@ def save_record(rec):
             payload = {e_daten: json.dumps(rec, ensure_ascii=False)}
             if e_uebers:
                 payload[e_uebers] = uebersicht
-            requests.post(form_url, data=payload, timeout=8)
+            requests.post(form_url, data=payload, timeout=5)
         except Exception as ex:
             st.warning(f"Hinweis: Senden an das Formular fehlgeschlagen ({ex}).")
 
@@ -386,6 +396,23 @@ try:
     admin_key = st.secrets.get("ADMIN_KEY", "")
 except Exception:
     pass
+if st.query_params.get("info") == "1":
+    import hashlib, platform
+    base = Path(__file__).parent
+    st.markdown("## Diagnose")
+    st.write(f"App: {APP_VERSION} · Streamlit {st.__version__} · Python {platform.python_version()} · Daten: {M.d['version']}, {len(M.opts)} Antworten, Fragen: {len(QUESTIONS)}")
+    rows = []
+    for p in sorted(list(base.glob("*")) + list(base.glob("static/*"))):
+        if p.is_file() and not p.name.startswith("."):
+            rows.append(f"{p.relative_to(base).as_posix()} – {p.stat().st_size:,} Byte – md5 {hashlib.md5(p.read_bytes()).hexdigest()[:8]}")
+    st.code("\n".join(rows))
+    vj = [c.relative_to(base).as_posix() for c in viewer_candidates()]
+    st.write(f"viewer.js gefunden in: {vj or 'nirgends'} · benutzte Version enthält '{VIEWER_VERSION}': {f'\"{VIEWER_VERSION}\"' in viewer_js()}")
+    st.write(f"Texturen: Erde {'ja' if data_uri('earth_tex.jpg') else 'NEIN'}, Wolken {'ja' if data_uri('clouds_tex.jpg') else 'NEIN'} · Modell-Adressen: {ROCKET_GLB_URLS}")
+    try: wh = bool(st.secrets.get("WEBHOOK_URL", "")); fo = bool(st.secrets.get("FORM_URL", ""))
+    except Exception: wh = fo = False
+    st.write(f"Webhook gesetzt: {wh} · Formular gesetzt: {fo}")
+    st.stop()
 if admin_key and st.query_params.get("admin") == admin_key:
     page_admin(); st.stop()
 
