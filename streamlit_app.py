@@ -111,7 +111,14 @@ textarea { background: #0d172e !important; color: var(--txt) !important; }
 .dlr-prow .b { height: 10px; border-radius: 3px; }
 [data-testid="stMainBlockContainer"]:has(.st-key-thanks) { pointer-events: none; }
 .st-key-thanks { pointer-events: auto; }
-.dlr-overlay { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; padding: 0 24px; pointer-events: none; background: rgba(10,14,28,.82); }
+.dlr-qhead { min-height: 9.6rem; display: flex; flex-direction: column; justify-content: flex-end; gap: .35rem; margin-bottom: .4rem; }
+.dlr-qtitle { font-size: 1.85rem; font-weight: 650; line-height: 1.25; letter-spacing: -.01em; }
+.dlr-legend { display: flex; flex-wrap: wrap; gap: 8px 26px; align-items: center; border: 1px solid var(--line); border-radius: 10px; padding: 9px 14px; margin-top: 12px; font-size: 13px; color: var(--mut); }
+.dlr-legend span.sw { display: inline-block; width: 34px; height: 8px; border-radius: 3px; margin-right: 8px; vertical-align: middle; }
+.dlr-hint { color: #6aa9ff !important; font-size: 15px; margin: 8px 0 18px; }
+.st-key-again { animation: fadein 1.2s ease 1.6s both; }
+.dlr-fadein { animation: fadein 1.2s ease 1.6s both; }
+.dlr-overlay { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; padding: 0 24px; pointer-events: none; }
 .dlr-overlay h2 { margin: 0; }
 .dlr-loader { width: 46px; height: 46px; border: 4px solid rgba(160,185,235,.25); border-top-color: #6aa9ff; border-radius: 50%; animation: spin 1s linear infinite; margin: 18px 0; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -185,8 +192,8 @@ def data_uri(name):
             return "data:image/jpeg;base64," + base64.b64encode(p.read_bytes()).decode()
     return None
 
-VIEWER_VERSION = "v6"
-APP_VERSION = "v6 (6 Fragen, Erde, langsamer Übergang)"
+VIEWER_VERSION = "v7"
+APP_VERSION = "v7 (Feinschliff)"
 
 def viewer_candidates():
     base = Path(__file__).parent
@@ -229,9 +236,19 @@ M = get_matcher()
 BY_ID = {o["id"]: o for o in M.opts}
 esc = lambda s: _html.escape(str(s if s is not None else ""))
 
-def kurz(t, n=150):
-    t = t or ""
-    return t if len(t) <= n else t[:n].rsplit(" ", 1)[0] + " …"
+def kurz(t, n=90):
+    """Kurzfassung ohne Auslassungspunkte: bis zum ersten Doppelpunkt/Semikolon, sonst am letzten Komma bzw. Wort vor n Zeichen."""
+    t = (t or "").strip()
+    if len(t) > n:
+        cut = [t.find(c) for c in (":", ";") if 28 <= t.find(c) <= n]
+        if cut: t = t[:min(cut)]
+        else:
+            k = t[:n].rfind(",")
+            t = t[:k] if k >= 28 else t[:n].rsplit(" ", 1)[0]
+    t = t.strip(" ,;:–-")
+    for w in (" und", " mit", " sowie", " von", " im", " in", " für", " der", " die", " das", " zur", " zum"):
+        if t.endswith(w): t = t[:-len(w)]
+    return t.rstrip(" .,;:–-")
 
 def new_session():
     ss = st.session_state
@@ -301,9 +318,9 @@ def page_start():
 
 def page_question():
     q, title, prompt = QUESTIONS[ss.page]
-    st.markdown(f"<div class='dlr-mut'>Frage {ss.page + 1} von {N} · {esc(title)}</div>", unsafe_allow_html=True)
-    st.markdown(f"## {prompt}")
-    st.markdown(f"<div class='dlr-mut'>Wähle 1 bis {MAX_SEL} Antworten, die am besten zu dir passen.</div>", unsafe_allow_html=True)
+    st.markdown(f"<div class='dlr-qhead'><div class='dlr-mut'>Frage {ss.page + 1} von {N} · {esc(title)}</div>"
+                f"<div class='dlr-qtitle'>{esc(prompt)}</div>"
+                f"<div class='dlr-mut'>Wähle 1 bis {MAX_SEL} Antworten, die am besten zu dir passen.</div></div>", unsafe_allow_html=True)
     st.progress(ss.page / N)
     ids = ss.order[q]
     pre = sum(1 for oid in ids if ss.get(f"cb_{oid}", oid in ss.sel[q]))
@@ -333,11 +350,12 @@ def page_result():
         gc = {"A": "#6aa9ff", "B": "#4fd1c5", "C": "#7bd88f", "D": "#f6c453", "E": "#c792ea"}
         fi = [f["id"] for f in M.fields].index(top[0]["id"]); fp = M.fprof[fi]
         lo = min(prof.min(), fp.min()); hi = max(prof.max(), fp.max()); sc = lambda v: 4 + 96 * (v - lo) / max(hi - lo, 1e-9)    # gestreckte Darstellung
-        rows = "".join(f"<div class='dlr-prow'><div class='n'>{esc(d['name'])}</div><div style='flex:1;position:relative'>"
-                       f"<div class='b' style='width:{sc(prof[k]):.1f}%;background:{gc[d['code'][0]]}'></div>"
-                       f"<div style='position:absolute;top:0;left:{sc(fp[k]):.1f}%;width:3px;height:10px;background:#fff'></div></div></div>"
+        rows = "".join(f"<div class='dlr-prow'><div class='n'>{esc(d['name'])}</div><div style='flex:1;position:relative;height:14px'>"
+                       f"<div style='position:absolute;left:0;top:0;height:14px;width:{sc(fp[k]):.1f}%;background:#4b5160;border-radius:3px'></div>"
+                       f"<div style='position:absolute;left:0;top:4px;height:6px;width:{sc(prof[k]):.1f}%;background:{gc[d['code'][0]]};border-radius:3px'></div></div></div>"
                        for k, d in enumerate(M.d["dims"]))
-        st.markdown(f"<div class='dlr-mut'>Farbige Balken = dein Profil, weiße Markierung = Profil von Platz 1 ({esc(top[0]['name'])}). Die Längen sind zur besseren Lesbarkeit gestreckt (relative Darstellung).</div>{rows}", unsafe_allow_html=True)
+        st.markdown(rows + f"<div class='dlr-legend'><div><span class='sw' style='background:#6aa9ff'></span>Dein Profil</div>"
+                    f"<div><span class='sw' style='background:#4b5160'></span>Profil {esc(top[0]['name'])}</div></div>", unsafe_allow_html=True)
     c1, c2, _ = st.columns([1, 2, 2])
     c1.button("Zurück", on_click=goto, args=(-1,), key="back")
     c2.button("Weiter zum Feedback", on_click=goto, args=(1,), type="primary", key="next")
@@ -352,31 +370,36 @@ def page_feedback():
         st.markdown("**Passen die einzelnen Vorschläge zu dir?**")
         ratings = {}
         for t in top:
-            ratings[t["id"]] = st.radio(t["name"], ["👍 passt", "🤔 weiß nicht", "👎 passt nicht"], index=1, horizontal=True, key=f"rate_{t['id']}")
+            ratings[t["id"]] = st.radio(t["name"], ["passt", "weiß nicht", "passt nicht"], index=1, horizontal=True, key=f"rate_{t['id']}")
         note = st.text_area("Möchtest du noch etwas sagen? (bitte keine Namen oder persönlichen Daten)", height=90)
         sent = st.form_submit_button("Absenden", type="primary")
     if sent:
         rec = dict(session=ss.sid, zeit=datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), version=M.d["version"],
                    antworten=ss.result["chosen"], top5=[t["id"] for t in top], passung=[round(t["passung"], 1) for t in top],
                    zufriedenheit=s1, nutzen=s2, bewertung=ratings, notiz=note.strip())
-        ss.pending = rec; ss.page = PAGE_SENDING; ss.nav = time.time_ns(); st.rerun()
+        ss.pending = rec; ss.armed = False; ss.send_t0 = time.time(); ss.page = PAGE_SENDING; ss.nav = time.time_ns(); st.rerun()
     st.button("Zurück", on_click=goto, args=(-1,), key="back")
+
+@st.fragment(run_every=0.8)
+def sending_tick():
+    """Läuft getrennt vom Seitenaufbau: so verschwindet die Feedback-Seite sofort, und das Speichern blockiert die Anzeige nicht."""
+    if not ss.get("armed"):
+        ss.armed = True; return                       # erster Durchlauf: nichts tun, damit der Seitenaufbau sofort fertig ist
+    if ss.get("pending") is not None:
+        save_record(ss.pending); ss.last = ss.pending; ss.pending = None
+    if time.time() - ss.get("send_t0", 0) >= 3.4:      # Hintergrundwechsel in Ruhe zeigen, auch wenn das Speichern schnell ging
+        ss.armed = False; ss.page = PAGE_THANKS; ss.nav = time.time_ns(); st.rerun()
 
 def page_sending():
     st.markdown("<div class='dlr-overlay'><div class='dlr-loader'></div><h2>Deine Ergebnisse werden übermittelt …</h2>"
                 "<div class='dlr-mut'>Einen Moment bitte, das Fenster nicht schließen.</div></div>", unsafe_allow_html=True)
-    if ss.get("pending") is not None:
-        save_record(ss.pending); ss.last = ss.pending; ss.pending = None
-        time.sleep(1.2)                     # kurz sichtbar lassen, auch wenn das Speichern sehr schnell ging
-        ss.page = PAGE_THANKS; ss.nav = time.time_ns(); st.rerun()
-    else:
-        ss.page = PAGE_THANKS; st.rerun()          # z. B. nach Neuladen der Seite
+    sending_tick()
 
 def page_thanks():
     with st.container(key="thanks"):
-        st.markdown("# Vielen Dank!")
-        st.markdown("Danke, dass du uns hilfst, dieses Programm zu verbessern. Deine Antworten wurden übermittelt. "
-                    "Du kannst die Erde unten mit der Maus oder dem Finger drehen.")
+        st.markdown("<h1 class='dlr-fadein'>Vielen Dank!</h1>", unsafe_allow_html=True)
+        st.markdown("<div class='dlr-fadein'><div>Danke, dass du uns hilfst, dieses Programm zu verbessern. Deine Antworten wurden übermittelt.</div>"
+                    "<div class='dlr-hint'>Die Erde unten kannst du mit der Maus oder dem Finger drehen.</div></div>", unsafe_allow_html=True)
         st.button("Neuer Durchgang", on_click=restart, key="again")
 
 def page_admin():
@@ -432,7 +455,7 @@ else:
     _, mid, _ = st.columns([1, 3, 1])
     with mid:
         if ss.page == PAGE_RESULT:
-            st.markdown(f"<style>.st-key-resfade {{ animation-delay: {7.6 if ss.get('long_arrival') else 0.2}s; }}</style>", unsafe_allow_html=True)
+            st.markdown(f"<style>.st-key-resfade {{ animation-delay: {5.4 if ss.get('long_arrival') else 0.2}s; }}</style>", unsafe_allow_html=True)
             with st.container(key="resfade"): page_result()
         elif ss.page == PAGE_FEEDBACK: page_feedback()
         elif ss.page == PAGE_SENDING: page_sending()
