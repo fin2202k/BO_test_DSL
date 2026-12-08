@@ -23,13 +23,13 @@ MAX_SEL = 5                    # höchstens so viele Antworten je Frage
 RANDOM_OPTIONS = False         # True = Antwortreihenfolge je Person mischen
 FEEDBACK_FILE = "feedback_log.jsonl"   # nur Zwischenspeicher; auf Streamlit Cloud geht die Datei bei einem Neustart verloren
 
-# Frage 6 (berufliche Wege) wird bewusst nicht gestellt. Reihenfolge = Reihenfolge der Seiten.
+# Reihenfolge = Reihenfolge der Seiten (die Zahl vorne ist nur die Nummer der Frage in app_data.json).
 QUESTIONS = [
     (1, "Arbeitsumgebung",     "Wo würdest du später gerne arbeiten?"),
-    (2, "Fachinteressen",      "Welche Themen interessieren dich am meisten?"),
-    (3, "Arbeitsweise",        "Wie arbeitest du am liebsten?"),
+    (2, "Themen",              "Welche Themen und Fachgebiete interessieren dich?"),
     (4, "Anwendungsbereiche",  "Woran würdest du gerne mitarbeiten?"),
-    (5, "Themen",              "Welche Themen klingen für dich spannend?"),
+    (3, "Aufgaben",            "Welche Art von Aufgaben liegt dir?"),
+    (5, "Teamrolle",           "Welche Rolle übernimmst du gern im Team?"),
     (7, "Was dir wichtig ist", "Was ist dir bei deiner späteren Arbeit wichtig?"),
 ]
 TEXT_START = ("Beantworte 6 kurze Fragen. Danach zeigen wir dir <b>5 Fachgebiete</b> aus der Luft- und Raumfahrt-, "
