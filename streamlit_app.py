@@ -29,7 +29,7 @@ QUESTIONS = [
     (2, "Fachinteressen",      "Welche Themen interessieren dich am meisten?"),
     (3, "Arbeitsweise",        "Wie arbeitest du am liebsten?"),
     (4, "Anwendungsbereiche",  "Woran würdest du gerne mitarbeiten?"),
-    (5, "Fachrichtungen",      "Welche Fachrichtungen klingen für dich spannend?"),
+    (5, "Themen",              "Welche Themen klingen für dich spannend?"),
     (7, "Was dir wichtig ist", "Was ist dir bei deiner späteren Arbeit wichtig?"),
 ]
 TEXT_START = ("Beantworte 6 kurze Fragen. Danach zeigen wir dir <b>5 Fachgebiete</b> aus der Luft- und Raumfahrt-, "
